@@ -243,6 +243,9 @@ type TouchEvent = (TouchId, TouchPhase, Pos2, Option<f32>);
 
 /// Processa a entrada de caneta/borracha/seleção. Devolve `true` se o documento
 /// mudou neste frame (a edição concluída já é confirmada no histórico).
+///
+/// Usa `ed.active_tool` (ferramenta selecionada, já com o override da caneta aplicado
+/// pelo editor); `ed.tool` (persistente) não é alterado aqui.
 pub fn handle_input(
     ctx: &egui::Context,
     response: &egui::Response,
@@ -274,19 +277,32 @@ pub fn handle_input(
     let primary_drag = response.dragged_by(egui::PointerButton::Primary);
     let in_canvas = |p: Pos2| env.canvas.contains(p);
 
-    match ed.tool {
+    // A ferramenta efetiva pode mudar no meio de um gesto (caneta virada, botão solto):
+    // encerra a interação da ferramenta que saiu para nada ficar "preso".
+    changed |= finish_interrupted(ed, page);
+
+    match ed.active_tool {
         Tool::Pen => {
-            let allow_mouse = env.settings.finger_drawing && !env.settings.spen_only;
+            // Mouse só desenha se for permitido e não houver caneta em contato.
+            let allow_mouse =
+                env.settings.finger_drawing && !env.settings.spen_only && !ed.stylus.pen_contact();
             if had_touch || ed.pending_touch.is_some() {
                 for (id, phase, pos, force) in &touches {
                     if *phase == TouchPhase::Start {
                         if in_canvas(*pos) && ed.pending.is_none() {
-                            ed.begin_stroke(
-                                t.to_page(*pos),
-                                force.unwrap_or(InkPoint::NEUTRAL_PRESSURE),
-                                t.zoom,
-                            );
-                            ed.pending_touch = Some(*id);
+                            // "Somente S Pen": um toque que o backend identifica como
+                            // dedo/palma não desenha.
+                            let finger = env.settings.spen_only && ed.stylus.finger_touch();
+                            if !finger {
+                                ed.begin_stroke(
+                                    t.to_page(*pos),
+                                    force
+                                        .or(ed.stylus.pressure)
+                                        .unwrap_or(InkPoint::NEUTRAL_PRESSURE),
+                                    t.zoom,
+                                );
+                                ed.pending_touch = Some(*id);
+                            }
                         }
                     } else if ed.pending_touch == Some(*id) {
                         match phase {
@@ -403,24 +419,54 @@ pub fn handle_input(
                 }
             }
             if !pointer_down && (ed.select_moving || ed.select_start.is_some()) {
-                if ed.select_moving {
-                    if ed.select_moved {
-                        ed.mark_dirty();
-                        ed.history.push(ed.doc.clone());
-                        changed = true;
-                    }
-                } else if let Some(r) = ed.selection.rect {
-                    ed.selection.ids = select_in_rect(&ed.doc.pages[page], r);
-                    if ed.selection.ids.is_empty() {
-                        ed.selection.rect = None;
-                    }
-                }
-                ed.select_moving = false;
-                ed.select_moved = false;
-                ed.select_start = None;
+                changed |= finish_select(ed, page);
             }
         }
         Tool::Text | Tool::Image | Tool::Audio => {}
+    }
+    changed
+}
+
+/// Conclui a seleção por laço/movimento (soltou o ponteiro ou a ferramenta mudou).
+/// Devolve true se o documento mudou.
+fn finish_select(ed: &mut Editor, page: usize) -> bool {
+    let mut changed = false;
+    if ed.select_moving {
+        if ed.select_moved {
+            ed.mark_dirty();
+            ed.history.push(ed.doc.clone());
+            changed = true;
+        }
+    } else if let Some(r) = ed.selection.rect {
+        ed.selection.ids = select_in_rect(&ed.doc.pages[page], r);
+        if ed.selection.ids.is_empty() {
+            ed.selection.rect = None;
+        }
+    }
+    ed.select_moving = false;
+    ed.select_moved = false;
+    ed.select_start = None;
+    changed
+}
+
+/// Encerra interações da ferramenta que deixou de ser a efetiva (override da caneta
+/// trocado no meio do gesto). Devolve true se o documento mudou.
+fn finish_interrupted(ed: &mut Editor, page: usize) -> bool {
+    let mut changed = false;
+    if ed.active_tool != Tool::Pen && ed.pending.is_some() {
+        ed.finish_stroke(page);
+        ed.pending_touch = None;
+        ed.mouse_drawing = false;
+        changed = true;
+    }
+    if ed.active_tool != Tool::Eraser && (ed.eraser_touch.is_some() || ed.eraser_mouse) {
+        ed.eraser_touch = None;
+        ed.eraser_mouse = false;
+        ed.eraser_pos = None;
+        changed |= finish_erase(ed);
+    }
+    if ed.active_tool != Tool::Select && (ed.select_moving || ed.select_start.is_some()) {
+        changed |= finish_select(ed, page);
     }
     changed
 }
@@ -534,6 +580,7 @@ pub fn paint_page(
     ctx: &egui::Context,
     painter: &egui::Painter,
     ed: &Editor,
+    settings: &AppSettings,
     media: &mut MediaCache,
     resolve_media: &dyn Fn(&str) -> PathBuf,
 ) {
@@ -657,7 +704,7 @@ pub fn paint_page(
     }
 
     // Seleção.
-    if matches!(ed.tool, Tool::Select) {
+    if matches!(ed.active_tool, Tool::Select) {
         if let Some(r) = ed.selection.rect {
             let sr = t.rect_to_screen(r.left(), r.top(), r.right(), r.bottom());
             painter.rect_filled(sr, 2.0, theme::color32_alpha(theme::ACCENT, 0.12));
@@ -682,12 +729,12 @@ pub fn paint_page(
             }
         }
     }
-    // Cursor da borracha.
-    if ed.tool == Tool::Eraser {
+    // Cursor da borracha (selecionada ou pela ponta/botão da caneta).
+    if ed.active_tool == Tool::Eraser {
         if let Some(p) = ed.eraser_pos {
             painter.circle_stroke(
                 p,
-                ed.eraser_radius_screen(),
+                ed.eraser_radius_screen(settings.eraser_size),
                 EStroke::new(1.0_f32, Color32::from_gray(120)),
             );
         }

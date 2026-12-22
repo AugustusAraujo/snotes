@@ -22,7 +22,10 @@ use crate::dialogs::{
 };
 use crate::ink_canvas::{self, InputEnv, Transform};
 use crate::media::MediaCache;
+use crate::platform_input::{self, StylusState};
+use crate::stylus::{self, Override};
 use crate::theme;
+use crate::ui_prefs::UiPrefs;
 
 /// Ferramenta ativa.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -121,7 +124,15 @@ pub struct Editor {
     pub doc: Document,
     pub history: History,
     pub page: usize,
+    /// Ferramenta selecionada na barra (persistente).
     pub tool: Tool,
+    /// Ferramenta em uso neste frame: `tool` com o override da caneta (ponta de
+    /// borracha, botões) aplicado. Não é persistente.
+    pub active_tool: Tool,
+    /// Override da caneta em vigor neste frame (para o indicador na barra).
+    pub stylus_override: Option<Override>,
+    /// Leitura bruta da caneta neste frame (ver `platform_input`).
+    pub stylus: StylusState,
     pub pen: PenPreset,
     pub pen_group: PenGroup,
     pub zoom: f32,
@@ -194,6 +205,9 @@ impl Editor {
             doc,
             page: 0,
             tool: Tool::Pen,
+            active_tool: Tool::Pen,
+            stylus_override: None,
+            stylus: StylusState::empty(),
             pen,
             pen_group,
             zoom: 1.0,
@@ -308,9 +322,22 @@ impl Editor {
         self.commit();
     }
 
-    /// Raio da borracha na tela (pixels).
-    pub fn eraser_radius_screen(&self) -> f32 {
-        self.transform.map_or(12.0, |t| t.zoom) * 12.0
+    /// Raio da borracha na tela (pixels): `eraser_size` (pontos) vezes o zoom.
+    pub fn eraser_radius_screen(&self, eraser_size: f32) -> f32 {
+        self.transform.map_or(1.0, |t| t.zoom) * eraser_size * 0.5
+    }
+
+    /// Lê a caneta deste frame e calcula a ferramenta efetiva por cima da selecionada.
+    /// Não altera `self.tool`: ao levantar a caneta ou soltar o botão, volta ao selecionado.
+    fn update_stylus_override(&mut self, ctx: &egui::Context, prefs: &UiPrefs) {
+        self.stylus = platform_input::current();
+        self.stylus_override = stylus::active_override(self.tool, &self.stylus, prefs);
+        self.active_tool = stylus::effective_tool(self.tool, &self.stylus, prefs);
+        if self.stylus.in_range {
+            // Mantém o frame bombeando o estado da caneta (Wayland) enquanto ela está
+            // em alcance, inclusive em hover.
+            ctx.request_repaint_after(Duration::from_millis(16));
+        }
     }
 
     // -- desfazer / refazer ----------------------------------------------------------
@@ -602,8 +629,15 @@ impl Editor {
     // -- interface -------------------------------------------------------------------------
 
     /// Desenha o editor inteiro (painéis + canvas). Mensagens ficam em `self.messages`.
-    pub fn show(&mut self, ctx: &egui::Context, store: &mut Store, media: &mut MediaCache) {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        store: &mut Store,
+        media: &mut MediaCache,
+        prefs: &UiPrefs,
+    ) {
         self.messages.clear();
+        self.update_stylus_override(ctx, prefs);
         let writing = self.pending.is_some() || self.eraser_active;
         let hide = store.settings().hide_toolbar_while_writing && writing;
         if hide {
@@ -650,7 +684,7 @@ impl Editor {
             } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Delete))
                 || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace))
             {
-                if self.tool == Tool::Select && !self.selection.ids.is_empty() {
+                if self.active_tool == Tool::Select && !self.selection.ids.is_empty() {
                     let ids = std::mem::take(&mut self.selection.ids);
                     if ink_canvas::delete_elements(self.page_mut(), &ids) {
                         self.selection.rect = None;
@@ -719,6 +753,15 @@ impl Editor {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     self.more_menu(ui, store);
                     ui.separator();
+                    if let Some(o) = self.stylus_override {
+                        ui.label(
+                            egui::RichText::new(format!("{}  {}", o.icon(), o.label()))
+                                .strong()
+                                .color(theme::accent(ctx.theme())),
+                        )
+                        .on_hover_text("Ponta ou botão da caneta em uso; solte para voltar à ferramenta selecionada.");
+                        ui.separator();
+                    }
                     match &self.save_state {
                         SaveState::Saved => {
                             ui.label(egui::RichText::new("Salvo").weak());
@@ -865,6 +908,8 @@ impl Editor {
 
     fn show_tool_bar(&mut self, ctx: &egui::Context) {
         let mut tool = self.tool;
+        // Destaca a ferramenta em uso (selecionada ou override da caneta).
+        let active = self.active_tool;
         let (mut zoom_out, mut zoom_in, mut fit) = (false, false, false);
         egui::SidePanel::left("editor_tools")
             .resizable(false)
@@ -874,7 +919,7 @@ impl Editor {
                 ui.vertical_centered(|ui| {
                     let accent = theme::accent(ctx.theme());
                     for t in Tool::ALL {
-                        let sel = tool == t;
+                        let sel = active == t;
                         let btn = ui.add_sized(
                             [44.0, 44.0],
                             egui::Button::new(egui::RichText::new(t.icon()).size(18.0))
@@ -1296,7 +1341,10 @@ impl Editor {
                 );
 
                 // Ferramenta texto: clique cria ou edita um bloco.
-                if self.tool == Tool::Text && response.clicked() && self.editing_text.is_none() {
+                if self.active_tool == Tool::Text
+                    && response.clicked()
+                    && self.editing_text.is_none()
+                {
                     let pos = ctx
                         .input(|i| i.pointer.interact_pos())
                         .unwrap_or(canvas.center());
@@ -1331,7 +1379,7 @@ impl Editor {
                 let painter = ui.painter().clone();
                 let note_id = self.note_id;
                 let resolve = |rel: &str| store.resolve_media(note_id, rel);
-                ink_canvas::paint_page(ctx, &painter, self, media, &resolve);
+                ink_canvas::paint_page(ctx, &painter, self, store.settings(), media, &resolve);
 
                 // Dica em páginas infinitas.
                 let p = &self.doc.pages[page_index];

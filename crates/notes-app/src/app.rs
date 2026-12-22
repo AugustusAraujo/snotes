@@ -19,8 +19,10 @@ use crate::dialogs::{
 use crate::editor::{Editor, EditorMessage};
 use crate::library_view::{DocCache, Route};
 use crate::media::MediaCache;
+use crate::platform_input;
 use crate::settings_view::SettingsView;
 use crate::theme;
+use crate::ui_prefs::UiPrefs;
 
 /// Ação executada após uma confirmação.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,6 +56,8 @@ pub struct AppCore {
     pub open_note: Option<Editor>,
     pub dialogs: Dialogs,
     pub settings: SettingsView,
+    /// Preferências de UI do app (caneta), fora do `notes-core`.
+    pub prefs: UiPrefs,
     pub doc_cache: DocCache,
     pub media: MediaCache,
     pub toast: Option<(String, Instant)>,
@@ -63,6 +67,7 @@ pub struct AppCore {
 
 impl AppCore {
     pub fn open(root: std::path::PathBuf) -> Result<Self, String> {
+        let prefs = UiPrefs::load(&root);
         let store = Store::open(root).map_err(|e| e.to_string())?;
         let applied_theme = Some(store.settings().theme);
         Ok(Self {
@@ -74,6 +79,7 @@ impl AppCore {
             open_note: None,
             dialogs: Dialogs::default(),
             settings: SettingsView::default(),
+            prefs,
             doc_cache: DocCache::new(),
             media: MediaCache::new(),
             toast: None,
@@ -115,7 +121,8 @@ impl AppCore {
         }
 
         if let Some(ed) = &mut self.open_note {
-            ed.show(ctx, &mut self.store, &mut self.media);
+            let prefs = self.prefs.clone();
+            ed.show(ctx, &mut self.store, &mut self.media, &prefs);
             let messages = std::mem::take(&mut ed.messages);
             let mut close = false;
             for m in messages {
@@ -154,7 +161,10 @@ impl AppCore {
         let mut toast_msg: Option<String> = None;
         {
             let mut sink = |m: String| toast_msg = Some(m);
-            self.settings.show(ctx, &mut self.store, &mut sink);
+            let mut prefs = std::mem::take(&mut self.prefs);
+            self.settings
+                .show(ctx, &mut self.store, &mut prefs, &mut sink);
+            self.prefs = prefs;
         }
         if let Some(m) = toast_msg {
             self.toast(m);
@@ -205,6 +215,8 @@ impl NotesApp {
         if app.core.is_none() {
             theme::apply_theme(&cc.egui_ctx, Theme::System);
         }
+        // Observador de caneta (subclass Win32 / octotablet no Wayland); no-op sem backend.
+        platform_input::install(cc);
         app
     }
 
@@ -258,6 +270,8 @@ impl eframe::App for NotesApp {
         if let Some(core) = &mut self.core {
             core.on_exit();
         }
+        // Libera o backend de caneta antes da janela/display serem destruídos.
+        platform_input::shutdown();
     }
 }
 

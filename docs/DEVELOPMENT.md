@@ -131,9 +131,11 @@ secrets `ANDROID_KEYSTORE_BASE64` (keystore em base64) e `ANDROID_KEYSTORE_PASSW
 ## Entrada da caneta
 
 * Padrão: eventos `Touch` do egui (pressão via `force`), mouse/dedo como reserva.
-* Opcional: `cargo build --features octotablet` compila um módulo de entrada de mesa digitalizadora
-  via [octotablet](https://crates.io/crates/octotablet) (pressão, inclinação, borracha da caneta).
-  Ele ainda não está ligado à janela do egui; o desenho usa a via padrão acima.
+* Ponta de borracha e botões da caneta: o egui-winit/winit 0.30 descartam o tipo de ponta e os botões,
+  então eles são lidos por fora do egui em `platform_input.rs`: no Windows por um subclass da janela
+  (`WM_POINTER*`), no Linux Wayland pelo [octotablet](https://crates.io/crates/octotablet)
+  (`cargo build --features octotablet`). No X11 não há backend (limitação). As preferências
+  (`ui-prefs.json`) ficam em Configurações → Caneta.
 
 ## Dados
 

@@ -22,6 +22,8 @@ notes-core = { path = "../notes-core" }
 egui = "0.33"
 image = { workspace = true }
 dirs = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 # Mesmas features do `default` do eframe 0.33, menos `accesskit`, que não é
 # compatível com o backend `android-native-activity` (ver target abaixo).
@@ -29,9 +31,22 @@ eframe = { version = "0.33", default-features = false, features = [
     "default_fonts", "glow", "wayland", "x11", "web_screen_reader",
 ] }
 
-# Entrada de mesa digitalizadora (pressão, inclinação, borracha da caneta, botões).
-# Ative com `cargo build --features octotablet`.
-octotablet = { version = "0.1", optional = true, default-features = false, features = ["wayland-tablet-unstable-v2", "windows-ink"] }
+# Caneta no Wayland (pressão, inclinação, borracha, botões): `cargo build --features octotablet`.
+# No Windows a caneta é lida pelo subclass Win32 em `platform_input.rs`.
+[target.'cfg(target_os = "linux")'.dependencies]
+octotablet = { version = "0.1", optional = true, default-features = false, features = ["wayland-tablet-unstable-v2"] }
+
+# Handles brutos da janela/display (mesma versão do eframe 0.33) para ler a caneta por fora do egui.
+[target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
+raw-window-handle = "0.6"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
+    "Win32_UI_Input_Pointer",
+] }
 
 # Desktop: acessibilidade (accesskit) volta a ficar ligada, junto com as features
 # `winit/default` do `default` do eframe (o cargo não deixa ativá-las indiretamente).

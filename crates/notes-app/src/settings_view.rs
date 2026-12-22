@@ -7,6 +7,8 @@ use notes_core::settings::{ScrollDirection, SortOrder, Theme, ViewMode};
 use notes_core::store::Store;
 
 use crate::dialogs::{DialogResult, PasswordDialog, PasswordMode, PasswordResult};
+use crate::platform_input;
+use crate::ui_prefs::{OverrideAction, UiPrefs};
 
 /// Estado da janela de configurações (inclui o diálogo de senha, que fica por cima).
 #[derive(Default)]
@@ -17,9 +19,15 @@ pub struct SettingsView {
 
 impl SettingsView {
     /// Desenha a janela; aplica e salva as preferências alteradas. `toast` recebe erros.
-    pub fn show(&mut self, ctx: &egui::Context, store: &mut Store, toast: &mut dyn FnMut(String)) {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        store: &mut Store,
+        prefs: &mut UiPrefs,
+        toast: &mut dyn FnMut(String),
+    ) {
         if self.open {
-            self.show_window(ctx, store, toast);
+            self.show_window(ctx, store, prefs, toast);
         }
         if let Some(d) = &mut self.password {
             match d.show(ctx, store) {
@@ -48,10 +56,12 @@ impl SettingsView {
         &mut self,
         ctx: &egui::Context,
         store: &mut Store,
+        prefs: &mut UiPrefs,
         toast: &mut dyn FnMut(String),
     ) {
         let mut s = store.settings().clone();
         let mut dirty = false;
+        let mut p = prefs.clone();
         let mut ask_password: Option<PasswordMode> = None;
         let mut close = false;
         let mut open = self.open;
@@ -158,6 +168,30 @@ impl SettingsView {
                                 s.remove_favorite_pen(&name);
                                 dirty = true;
                             }
+
+                            // -- Caneta física (ponta e botões) ------------------------------
+                            ui.separator();
+                            ui.label(egui::RichText::new("Ponta e botões da caneta").strong());
+                            ui.checkbox(&mut p.stylus_eraser, "A ponta de borracha da caneta apaga");
+                            for (label, action) in [
+                                ("Botão 1", &mut p.stylus_button1),
+                                ("Botão 2", &mut p.stylus_button2),
+                            ] {
+                                ui.horizontal(|ui| {
+                                    ui.label(label);
+                                    for a in OverrideAction::ALL {
+                                        ui.selectable_value(action, a, a.label());
+                                    }
+                                });
+                            }
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "Enquanto a ponta ou o botão está em uso, a ferramenta da barra fica                                      em segundo plano. Backend: {}.",
+                                    backend_label()
+                                ))
+                                .weak()
+                                .small(),
+                            );
                         });
 
                         // -- Biblioteca -------------------------------------------------------
@@ -231,5 +265,22 @@ impl SettingsView {
             self.password = Some(PasswordDialog::new(mode));
         }
         self.open = open && !close;
+
+        // Preferências de caneta (arquivo próprio do app, fora do notes-core).
+        if p != *prefs {
+            *prefs = p;
+            if let Err(e) = prefs.save(&store.root) {
+                toast(format!("Falha ao salvar preferências de caneta: {e}"));
+            }
+        }
+    }
+}
+
+/// Nome do backend de entrada de caneta em uso nesta plataforma/build.
+fn backend_label() -> &'static str {
+    if platform_input::backend_available() {
+        "ativo"
+    } else {
+        "indisponível (mouse/touch sem distinção de ponta)"
     }
 }

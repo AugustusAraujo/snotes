@@ -1,123 +1,183 @@
-//! Entrada de mesa digitalizadora via `octotablet` (feature `octotablet`).
+//! Caneta (stylus): decide a ferramenta efetiva a partir da entrada bruta da caneta
+//! (`platform_input::StylusState`) e das preferências do app (`UiPrefs`).
 //!
-//! Converte os eventos de caneta da mesa (Wayland `zwp_tablet_v2` ou Windows Ink) em
-//! amostras puras ([`StylusSample`]), independentes de GUI, prontas para alimentar o
-//! `ink_canvas` com pressão, inclinação e detecção da ponta da borracha.
+//! Regras (só com a caneta em alcance):
+//! - ponta de borracha → [`Tool::Eraser`] (se `stylus_eraser`);
+//! - botão 1 / botão 2 pressionados → ação configurada (`OverrideAction`);
+//! - senão → a ferramenta selecionada na barra.
 //!
-//! Ligação com o eframe: `octotablet::Builder::build_shared` precisa do identificador
-//! de janela (`raw-window-handle`); `eframe::Frame` não o expõe de forma estável nesta
-//! versão, então a ponte fica preparada (`pump`) mas ainda não é chamada pelo app.
+//! A troca é temporária: o editor aplica a ferramenta efetiva por cima da selecionada
+//! e volta à selecionada quando a caneta sai de alcance ou o botão é solto.
 
-use octotablet::events::{Event, ToolEvent};
-use octotablet::tool::Type;
-use octotablet::Manager;
+use crate::editor::Tool;
+use crate::platform_input::{StylusState, StylusTool};
+use crate::ui_prefs::{OverrideAction, UiPrefs};
 
-/// Fase de uma amostra (espelha `egui::TouchPhase`).
+/// Override ativo, para destaque/indicador na interface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StylusPhase {
-    Down,
-    Move,
-    Up,
-    Out,
+pub enum Override {
+    /// A ponta de borracha da caneta está em alcance.
+    Eraser,
+    /// Um botão da caneta está com "Seleção" configurada.
+    Select,
 }
 
-/// Uma leitura da caneta em um instante.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct StylusSample {
-    pub phase: StylusPhase,
-    /// Posição no framebuffer, em pixels físicos.
-    pub pos: [f32; 2],
-    /// Pressão 0..1, se o dispositivo informa.
-    pub pressure: Option<f32>,
-    /// Inclinação (x, y) em graus, se houver.
-    pub tilt: Option<[f32; 2]>,
-    /// True quando a ponta ativa é a da borracha.
-    pub eraser: bool,
-}
-
-/// Pressão considerada "neutra" quando o dispositivo não informa (mesma do egui).
-pub const NEUTRAL_PRESSURE: f32 = 0.5;
-
-impl StylusSample {
-    /// Pressão normalizada 0..1 (neutra quando ausente).
-    pub fn pressure_or_neutral(&self) -> f32 {
-        self.pressure
-            .map_or(NEUTRAL_PRESSURE, |p| p.clamp(0.0, 1.0))
+impl Override {
+    pub fn label(self) -> &'static str {
+        match self {
+            Override::Eraser => "Borracha da caneta",
+            Override::Select => "Seleção (botão)",
+        }
     }
 
-    /// Inclinação em módulo (graus).
-    pub fn tilt_magnitude(&self) -> f32 {
-        self.tilt.map_or(0.0, |[x, y]| (x * x + y * y).sqrt())
+    pub fn icon(self) -> &'static str {
+        match self {
+            Override::Eraser => Tool::Eraser.icon(),
+            Override::Select => Tool::Select.icon(),
+        }
     }
 }
 
-/// Se a ferramenta é uma borracha (ponta traseira da S Pen ou caneta de apagar).
-pub fn is_eraser(tool_type: Option<Type>) -> bool {
-    matches!(tool_type, Some(Type::Eraser))
+fn action_tool(action: OverrideAction) -> Option<Tool> {
+    match action {
+        OverrideAction::Eraser => Some(Tool::Eraser),
+        OverrideAction::Select => Some(Tool::Select),
+        OverrideAction::None => None,
+    }
 }
 
-/// Converte um evento de ferramenta em amostra (ou `None` para eventos sem pose útil).
-pub fn sample_from_event(tool_type: Option<Type>, event: &ToolEvent<'_>) -> Option<StylusSample> {
-    let eraser = is_eraser(tool_type);
-    let (phase, pose) = match event {
-        ToolEvent::Down => (StylusPhase::Down, None),
-        ToolEvent::Up => (StylusPhase::Up, None),
-        ToolEvent::Out => (StylusPhase::Out, None),
-        ToolEvent::Pose(pose) => (StylusPhase::Move, Some(*pose)),
-        ToolEvent::Added
-        | ToolEvent::Removed
-        | ToolEvent::In { .. }
-        | ToolEvent::Button { .. }
-        | ToolEvent::Frame(_) => return None,
-    };
-    let (pos, pressure, tilt) = match pose {
-        Some(p) => (p.position, p.pressure.get(), p.tilt),
-        None => ([f32::NAN, f32::NAN], None, None),
-    };
-    Some(StylusSample {
-        phase,
-        pos,
-        pressure,
-        tilt,
-        eraser,
+/// Ferramenta que o editor deve usar neste frame, considerando a caneta.
+pub fn effective_tool(selected: Tool, stylus: &StylusState, prefs: &UiPrefs) -> Tool {
+    active_override(selected, stylus, prefs).map_or(selected, |o| match o {
+        Override::Eraser => Tool::Eraser,
+        Override::Select => Tool::Select,
     })
 }
 
-/// Lê todos os eventos pendentes da mesa e devolve as amostras de caneta deste quadro.
-/// Erros de bomba (dispatch do Wayland) são devolvidos como `Err`.
-pub fn pump(manager: &mut Manager) -> Result<Vec<StylusSample>, octotablet::PumpError> {
-    let events = manager.pump()?;
-    let mut out = Vec::new();
-    for ev in events {
-        if let Event::Tool { tool, event } = ev {
-            if let Some(s) = sample_from_event(tool.tool_type, &event) {
-                out.push(s);
-            }
-        }
+/// Override em vigor (ou `None` para usar a ferramenta selecionada). Prioridade:
+/// ponta de borracha > botão 1 > botão 2. Só com caneta em alcance.
+pub fn active_override(selected: Tool, stylus: &StylusState, prefs: &UiPrefs) -> Option<Override> {
+    if stylus.tool == StylusTool::None {
+        return None;
     }
-    Ok(out)
+    let eraser = if stylus.tool == StylusTool::Eraser && prefs.stylus_eraser {
+        Some(Tool::Eraser)
+    } else {
+        None
+    };
+    let button_action = if stylus.button(1) {
+        Some(prefs.stylus_button1)
+    } else if stylus.button(2) {
+        Some(prefs.stylus_button2)
+    } else {
+        None
+    };
+    let by_button = button_action.and_then(action_tool);
+    let tool = eraser.or(by_button)?;
+    match tool {
+        Tool::Eraser if selected != Tool::Eraser => Some(Override::Eraser),
+        Tool::Select if selected != Tool::Select => Some(Override::Select),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn eraser_detection() {
-        assert!(is_eraser(Some(Type::Eraser)));
-        assert!(!is_eraser(Some(Type::Pen)));
-        assert!(!is_eraser(None));
+    fn stylus(tool: StylusTool, buttons: u8) -> StylusState {
+        StylusState {
+            tool,
+            buttons,
+            in_range: tool != StylusTool::None,
+            ..StylusState::empty()
+        }
     }
 
     #[test]
-    fn lifecycle_events_have_no_position() {
-        let s = sample_from_event(Some(Type::Pen), &ToolEvent::Down).expect("amostra");
-        assert_eq!(s.phase, StylusPhase::Down);
-        assert!(s.pos[0].is_nan());
-        assert_eq!(s.pressure_or_neutral(), NEUTRAL_PRESSURE);
-        assert_eq!(s.tilt_magnitude(), 0.0);
-        assert!(!s.eraser);
-        assert!(sample_from_event(None, &ToolEvent::Added).is_none());
-        assert!(sample_from_event(None, &ToolEvent::Frame(None)).is_none());
+    fn without_stylus_keeps_selected_tool() {
+        let prefs = UiPrefs::default();
+        for t in Tool::ALL {
+            assert_eq!(effective_tool(t, &StylusState::empty(), &prefs), t);
+        }
+        // Botão sem caneta em alcance não faz sentido, mas também não altera.
+        let s = StylusState {
+            buttons: 0b11,
+            ..StylusState::empty()
+        };
+        assert_eq!(effective_tool(Tool::Pen, &s, &prefs), Tool::Pen);
+    }
+
+    #[test]
+    fn eraser_tip_and_buttons() {
+        let prefs = UiPrefs::default();
+        let eraser = stylus(StylusTool::Eraser, 0);
+        assert_eq!(effective_tool(Tool::Pen, &eraser, &prefs), Tool::Eraser);
+        assert_eq!(
+            active_override(Tool::Pen, &eraser, &prefs),
+            Some(Override::Eraser)
+        );
+
+        let pen = stylus(StylusTool::Pen, 0);
+        assert_eq!(effective_tool(Tool::Pen, &pen, &prefs), Tool::Pen);
+        assert_eq!(active_override(Tool::Pen, &pen, &prefs), None);
+
+        // Padrões: botão 1 = borracha, botão 2 = seleção.
+        assert_eq!(
+            effective_tool(Tool::Pen, &stylus(StylusTool::Pen, 1), &prefs),
+            Tool::Eraser
+        );
+        assert_eq!(
+            effective_tool(Tool::Pen, &stylus(StylusTool::Pen, 2), &prefs),
+            Tool::Select
+        );
+        // Botão 3 não está configurado.
+        assert_eq!(
+            effective_tool(Tool::Pen, &stylus(StylusTool::Pen, 4), &prefs),
+            Tool::Pen
+        );
+        // Botão 1 tem prioridade sobre o 2.
+        assert_eq!(
+            effective_tool(Tool::Pen, &stylus(StylusTool::Pen, 3), &prefs),
+            Tool::Eraser
+        );
+        // Já está na borracha: sem override para indicar.
+        assert_eq!(active_override(Tool::Eraser, &eraser, &prefs), None);
+        assert_eq!(effective_tool(Tool::Eraser, &eraser, &prefs), Tool::Eraser);
+    }
+
+    #[test]
+    fn prefs_change_actions() {
+        let mut prefs = UiPrefs {
+            stylus_eraser: false,
+            stylus_button1: OverrideAction::Select,
+            stylus_button2: OverrideAction::None,
+        };
+        let eraser = stylus(StylusTool::Eraser, 0);
+        assert_eq!(
+            effective_tool(Tool::Pen, &eraser, &prefs),
+            Tool::Pen,
+            "borracha desligada"
+        );
+        prefs.stylus_eraser = true;
+        assert_eq!(effective_tool(Tool::Pen, &eraser, &prefs), Tool::Eraser);
+
+        assert_eq!(
+            effective_tool(Tool::Pen, &stylus(StylusTool::Pen, 1), &prefs),
+            Tool::Select
+        );
+        assert_eq!(
+            active_override(Tool::Pen, &stylus(StylusTool::Pen, 1), &prefs),
+            Some(Override::Select)
+        );
+        assert_eq!(
+            effective_tool(Tool::Pen, &stylus(StylusTool::Pen, 2), &prefs),
+            Tool::Pen
+        );
+        // Botão com "Nada" não atrapalha a ponta de borracha.
+        assert_eq!(
+            effective_tool(Tool::Pen, &stylus(StylusTool::Eraser, 2), &prefs),
+            Tool::Eraser
+        );
     }
 }

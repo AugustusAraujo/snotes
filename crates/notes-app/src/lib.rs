@@ -8,6 +8,8 @@
 //! - `ink_canvas.rs`: entrada da caneta (egui Touch com pressão, mouse como reserva) e pintura.
 //! - `dialogs.rs`: novas pastas, confirmações, senha, exportar.
 //! - `settings_view.rs`: janela de configurações.
+//! - `platform_input.rs` / `stylus.rs`: ponta de borracha e botões da caneta (Win32 / Wayland).
+//! - `ui_prefs.rs`: preferências da caneta (`ui-prefs.json`).
 //!
 //! No Android a `cdylib` é carregada pelo `NativeActivity` e o entry point é
 //! [`android_main`], que recebe a pasta privada do app e a registra como raiz de dados.
@@ -23,16 +25,13 @@ pub mod editor;
 pub mod ink_canvas;
 pub mod library_view;
 pub mod media;
+pub mod platform_input;
 pub mod settings_view;
+pub mod stylus;
 pub mod theme;
+pub mod ui_prefs;
 
 pub use app::NotesApp;
-
-/// Entrada de mesa digitalizadora (octotablet) — só com a feature `octotablet`.
-/// Ainda não é chamada pelo app (ver `stylus.rs`), por isso o `allow`.
-#[cfg(feature = "octotablet")]
-#[allow(dead_code)]
-pub mod stylus;
 
 static DATA_ROOT: OnceLock<PathBuf> = OnceLock::new();
 

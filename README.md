@@ -54,7 +54,7 @@ O que a versão Rust **0.1** cobre hoje:
 - 4 modos de exibição: grade grande, grade pequena, lista e lista simples
 
 **Editor**
-- Tinta sensível à pressão (eventos `Touch` do egui; suporte opcional a mesa digitalizadora via feature `octotablet`)
+- Tinta sensível à pressão; a ponta de borracha e o botão lateral da caneta trocam a ferramenta automaticamente
 - 26 tipos de caneta (caneta, lápis, pincéis, marcadores, giz, destacador…), borracha, texto, imagem e áudio anexado
 - Desfazer / refazer e zoom
 - Páginas A4, página longa e rolagem infinita, com fundo pautado, em grade ou pontilhado
@@ -94,8 +94,9 @@ O binário não tem interface de linha de comando; ao abrir, o app mostra a bibl
 ### Entrada da caneta
 
 - Padrão: eventos `Touch` do egui (pressão via `force`); mouse/dedo funcionam como reserva.
-- Opcional: `cargo build --features octotablet` para usar a mesa digitalizadora via
-  [octotablet](https://crates.io/crates/octotablet) (pressão, inclinação, borracha da caneta, botões).
+- Ponta de borracha e botões laterais da caneta alternam a ferramenta sozinhos e voltam ao levantar a caneta
+  (Windows: leitura direta do sistema; Linux Wayland: `cargo build --features octotablet`;
+  Linux X11: ainda sem suporte). As ações dos botões ficam em Configurações → Caneta.
 
 ### Dados
 
