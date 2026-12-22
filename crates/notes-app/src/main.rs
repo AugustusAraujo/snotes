@@ -3,6 +3,19 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod dialogs;
+mod editor;
+mod ink_canvas;
+mod library_view;
+mod media;
+mod settings_view;
+mod theme;
+
+/// Entrada de mesa digitalizadora (octotablet) — só com a feature `octotablet`.
+/// Ainda não é chamada pelo app (ver `stylus.rs`), por isso o `allow`.
+#[cfg(feature = "octotablet")]
+#[allow(dead_code)]
+mod stylus;
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {

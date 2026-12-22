@@ -15,6 +15,7 @@ notes-core = { path = "../notes-core" }
 eframe = { version = "0.33", features = ["default"] }
 egui = "0.33"
 image = { workspace = true }
+dirs = { workspace = true }
 
 # Entrada de mesa digitalizadora (pressão, inclinação, borracha da caneta, botões).
 # Ative com `cargo build --features octotablet`.

@@ -23,8 +23,9 @@ cargo build --release -p notes-app     # binário em target/release/samsung-note
 ## Entrada da caneta
 
 * Padrão: eventos `Touch` do egui (pressão via `force`), mouse/dedo como reserva.
-* Opcional: `cargo build --features octotablet` para usar a mesa digitalizadora via
-  [octotablet](https://crates.io/crates/octotablet) (pressão, inclinação, borracha da caneta, botões).
+* Opcional: `cargo build --features octotablet` compila um módulo de entrada de mesa digitalizadora
+  via [octotablet](https://crates.io/crates/octotablet) (pressão, inclinação, borracha da caneta).
+  Ele ainda não está ligado à janela do egui; o desenho usa a via padrão acima.
 
 ## Dados
 

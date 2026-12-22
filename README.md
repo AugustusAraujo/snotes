@@ -1,11 +1,11 @@
-<!-- Troque OWNER/REPO pelo caminho real do repositório (ex.: seu-usuario/samsung-notes-rust). -->
+<!-- Troque AugustusAraujo/snotes pelo caminho real do repositório (ex.: seu-usuario/samsung-notes-rust). -->
 # Samsung Notes (Rust)
 
 Remake independente do Samsung Notes para Windows e Linux, escrito em Rust com [egui](https://github.com/emilk/egui)
 (eframe/winit/glow), com suporte a caneta e pressão.
 
-[![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/ci.yml)
-[![Release](https://github.com/OWNER/REPO/actions/workflows/release.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/release.yml)
+[![CI](https://github.com/AugustusAraujo/snotes/actions/workflows/ci.yml/badge.svg)](https://github.com/AugustusAraujo/snotes/actions/workflows/ci.yml)
+[![Release](https://github.com/AugustusAraujo/snotes/actions/workflows/release.yml/badge.svg)](https://github.com/AugustusAraujo/snotes/actions/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 > Projeto de fã, sem qualquer afiliação com a Samsung. "Samsung Notes" e "S Pen" são marcas da Samsung Electronics.
@@ -14,7 +14,7 @@ Remake independente do Samsung Notes para Windows e Linux, escrito em Rust com [
 
 ### Releases (versões taggeadas)
 
-Cada tag `v*` publica uma [GitHub Release](https://github.com/OWNER/REPO/releases) com:
+Cada tag `v*` publica uma [GitHub Release](https://github.com/AugustusAraujo/snotes/releases) com:
 
 | Plataforma | Arquivo |
 |---|---|
@@ -31,7 +31,7 @@ O corpo da release traz os links diretos e os checksums SHA-256 de cada pacote.
 
 A cada push na branch principal, o CI publica o binário cru como artefato do Actions
 (`samsung-notes-<ubuntu|windows>-latest-<sha>`, retidos por 14 dias) em
-[Actions → CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml). Basta abrir o último run verde
+[Actions → CI](https://github.com/AugustusAraujo/snotes/actions/workflows/ci.yml). Basta abrir o último run verde
 e rolar até "Artifacts".
 
 ## Funcionalidades
