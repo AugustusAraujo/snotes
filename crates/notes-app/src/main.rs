@@ -13,5 +13,9 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
 
-    eframe::run_native("Samsung Notes", options, Box::new(|cc| Ok(Box::new(app::NotesApp::new(cc)))))
+    eframe::run_native(
+        "Samsung Notes",
+        options,
+        Box::new(|cc| Ok(Box::new(app::NotesApp::new(cc)))),
+    )
 }

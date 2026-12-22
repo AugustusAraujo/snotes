@@ -1,0 +1,167 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x86_64
+          - os: windows-latest
+            platform: windows-x86_64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Dependências do sistema (egui/eframe)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libgl1-mesa-dev libwayland-dev libx11-dev libxkbcommon-x11-dev libfontconfig1-dev libasound2-dev libudev-dev
+
+      # Versão vem da tag (v0.1.0 -> 0.1.0) e precisa bater com workspace.package.version.
+      - name: Valida a versão da tag
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          CARGO_VERSION="$(grep -E '^version\s*=' Cargo.toml | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          echo "Tag: $VERSION | Cargo.toml: $CARGO_VERSION"
+          if [ "$VERSION" != "$CARGO_VERSION" ]; then
+            echo "::error::A tag v$VERSION não bate com a versão $CARGO_VERSION do Cargo.toml"
+            exit 1
+          fi
+
+      - name: cargo build --release
+        run: cargo build --release -p notes-app
+
+      - name: Confirma o binário (Linux)
+        if: runner.os == 'Linux'
+        run: ls -la target/release/samsung-notes
+
+      - name: Confirma o binário (Windows)
+        if: runner.os == 'Windows'
+        run: Get-Item target\release\samsung-notes.exe
+
+      # ---- Empacotamento -------------------------------------------------
+      - name: Empacota (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          PKG="samsung-notes-$VERSION-linux-x86_64"
+          cat > README.txt <<EOF
+          Samsung Notes (Rust) $VERSION — Linux x86_64
+
+          Extraia o arquivo e rode ./samsung-notes.
+          Requer: glibc, X11 ou Wayland, fontconfig, ALSA (para áudio).
+          Os dados ficam em ~/.local/share/samsung-notes-rs
+          (use SAMSUNG_NOTES_DATA_DIR para mudar).
+
+          Projeto independente, sem afiliação com a Samsung. Licença MIT.
+          EOF
+          mkdir -p "dist/$PKG"
+          cp target/release/samsung-notes README.txt "dist/$PKG/"
+          tar -czf "$PKG.tar.gz" -C dist "$PKG"
+          sha256sum "$PKG.tar.gz" > SHA256SUMS-linux-x86_64.txt
+          cat SHA256SUMS-linux-x86_64.txt
+
+      - name: Empacota (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $Version = "${{ github.ref_name }}".TrimStart("v")
+          $readme = @"
+          Samsung Notes (Rust) $Version - Windows x86_64
+
+          Extraia o arquivo e rode samsung-notes.exe.
+          Os dados ficam em %LOCALAPPDATA%\samsung-notes-rs
+          (use SAMSUNG_NOTES_DATA_DIR para mudar).
+
+          Projeto independente, sem afiliacao com a Samsung. Licenca MIT.
+          "@
+          Set-Content -Path README.txt -Value $readme -Encoding utf8
+          $zip = "samsung-notes-$Version-windows-x86_64.zip"
+          Compress-Archive -Path target\release\samsung-notes.exe, README.txt -DestinationPath $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zip" | Out-File -FilePath SHA256SUMS-windows-x86_64.txt -Encoding utf8
+          Get-Content SHA256SUMS-windows-x86_64.txt
+
+      - name: Upload do pacote
+        uses: actions/upload-artifact@v4
+        with:
+          name: samsung-notes-${{ matrix.platform }}
+          path: |
+            samsung-notes-*.tar.gz
+            samsung-notes-*.zip
+            SHA256SUMS-*.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixa os pacotes
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Prepara o corpo da release
+        id: body
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          LINUX="samsung-notes-$VERSION-linux-x86_64.tar.gz"
+          WINDOWS="samsung-notes-$VERSION-windows-x86_64.zip"
+          BASE="https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}"
+          {
+            echo "## Samsung Notes (Rust) v$VERSION"
+            echo
+            echo "Remake independente do Samsung Notes para Windows e Linux, em Rust + egui."
+            echo
+            echo "### Download"
+            echo
+            echo "- **Linux (x86_64):** [$LINUX]($BASE/$LINUX)"
+            echo "- **Windows (x86_64):** [$WINDOWS]($BASE/$WINDOWS)"
+            echo
+            echo "### Checksums (SHA-256)"
+            echo '```'
+            cat dist/SHA256SUMS-*.txt
+            echo '```'
+            echo
+            echo "Arquivos .txt acima listam os hashes dos pacotes desta release (sha256sum -c)."
+            echo
+            echo "### Como usar"
+            echo "- **Linux:** extraia o .tar.gz e execute ./samsung-notes (precisa de X11 ou Wayland, fontconfig e ALSA)."
+            echo "- **Windows:** extraia o .zip e execute samsung-notes.exe."
+            echo
+            echo "Instaladores (.msix/.exe) e compilação com a feature octotablet não estão incluídos neste release."
+          } > release-body.md
+
+      - name: Publica a release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          body_path: release-body.md
+          files: |
+            dist/samsung-notes-*.tar.gz
+            dist/samsung-notes-*.zip
+            dist/SHA256SUMS-*.txt

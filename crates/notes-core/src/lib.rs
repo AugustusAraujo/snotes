@@ -3,7 +3,7 @@
 //! - [`model`]: notas, pastas, páginas, traços de tinta, canetas, textos, imagens, áudio.
 //! - [`store`]: biblioteca em disco (JSON atômico), pastas, lixeira, busca, senha.
 //! - [`settings`]: preferências do app.
-//! - [`undo`]: desfazer/refazer.
+//! - `undo`: desfazer/refazer.
 //! - [`raster`] / [`export`]: renderização software e exportação PNG/PDF/TXT.
 //! - [`sync`]: ponto de extensão para sincronização (vazio nesta fase).
 

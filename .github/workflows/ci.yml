@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+# Cancela runs antigos da mesma branch/PR (não se aplica a tags, que usam release.yml).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt-clippy:
+    name: fmt + clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Dependências do sistema (egui/eframe)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libgl1-mesa-dev libwayland-dev libx11-dev libxkbcommon-x11-dev libfontconfig1-dev libasound2-dev libudev-dev
+
+      - name: cargo fmt
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Dependências do sistema (egui/eframe)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libgl1-mesa-dev libwayland-dev libx11-dev libxkbcommon-x11-dev libfontconfig1-dev libasound2-dev libudev-dev
+
+      - name: cargo test
+        run: cargo test --workspace
+
+  build:
+    name: build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Dependências do sistema (egui/eframe)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libgl1-mesa-dev libwayland-dev libx11-dev libxkbcommon-x11-dev libfontconfig1-dev libasound2-dev libudev-dev
+
+      - name: cargo build --release
+        run: cargo build --release -p notes-app
+
+      - name: Confirma o binário (Linux)
+        if: runner.os == 'Linux'
+        run: ls -la target/release/samsung-notes
+
+      - name: Confirma o binário (Windows)
+        if: runner.os == 'Windows'
+        run: Get-Item target\release\samsung-notes.exe
+
+      # Artefato para download fácil a cada push na branch principal.
+      - name: Upload do binário
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: samsung-notes-${{ matrix.os }}-${{ github.sha }}
+          path: |
+            target/release/samsung-notes
+            target/release/samsung-notes.exe
+          if-no-files-found: ignore
+          retention-days: 14

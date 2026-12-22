@@ -1,0 +1,116 @@
+<!-- Troque OWNER/REPO pelo caminho real do repositório (ex.: seu-usuario/samsung-notes-rust). -->
+# Samsung Notes (Rust)
+
+Remake independente do Samsung Notes para Windows e Linux, escrito em Rust com [egui](https://github.com/emilk/egui)
+(eframe/winit/glow), com suporte a caneta e pressão.
+
+[![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/ci.yml)
+[![Release](https://github.com/OWNER/REPO/actions/workflows/release.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/release.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+> Projeto de fã, sem qualquer afiliação com a Samsung. "Samsung Notes" e "S Pen" são marcas da Samsung Electronics.
+
+## Download
+
+### Releases (versões taggeadas)
+
+Cada tag `v*` publica uma [GitHub Release](https://github.com/OWNER/REPO/releases) com:
+
+| Plataforma | Arquivo |
+|---|---|
+| Linux x86_64 (glibc, X11/Wayland) | `samsung-notes-<versão>-linux-x86_64.tar.gz` |
+| Windows x86_64 | `samsung-notes-<versão>-windows-x86_64.zip` |
+
+O corpo da release traz os links diretos e os checksums SHA-256 de cada pacote.
+
+- **Linux:** extraia e execute `./samsung-notes`. É preciso ter `fontconfig`, `alsa` (libasound) e um servidor
+  gráfico X11 ou Wayland com `xkbcommon`.
+- **Windows:** extraia e execute `samsung-notes.exe`.
+
+### Build da branch principal
+
+A cada push na branch principal, o CI publica o binário cru como artefato do Actions
+(`samsung-notes-<ubuntu|windows>-latest-<sha>`, retidos por 14 dias) em
+[Actions → CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml). Basta abrir o último run verde
+e rolar até "Artifacts".
+
+## Funcionalidades
+
+O que a versão Rust **0.1** cobre hoje:
+
+**Biblioteca (tela principal)**
+- Biblioteca com pastas (cadernos), favoritos e lixeira com retenção de 30 dias (restaurar / esvaziar)
+- Busca por título e conteúdo; ordenação por data de criação/modificação e favoritos primeiro
+- 4 modos de exibição: grade grande, grade pequena, lista e lista simples
+
+**Editor**
+- Tinta sensível à pressão (eventos `Touch` do egui; suporte opcional a mesa digitalizadora via feature `octotablet`)
+- 26 tipos de caneta (caneta, lápis, pincéis, marcadores, giz, destacador…), borracha, texto, imagem e áudio anexado
+- Desfazer / refazer e zoom
+- Páginas A4, página longa e rolagem infinita, com fundo pautado, em grade ou pontilhado
+
+**Exportação e segurança**
+- Exportar nota em PNG, PDF e TXT
+- Bloqueio de nota com senha
+- Temas claro e escuro
+
+**Previsto (ainda não implementado)**
+- Sync / nuvem (a interface `SyncProvider` já existe como ponto de extensão em `notes-core/src/sync.rs`)
+- Note Assist (IA: resumir, corrigir, traduzir)
+- Importar PDF
+- Tabelas e equações
+- Capas de nota
+- Reconhecimento de manuscrito (HWR → texto)
+- Exportar PPTX
+
+## Como compilar
+
+Requisitos: Rust stable. No Linux também os pacotes abaixo (X11/Wayland/fontconfig/ALSA, exigidos pelo egui):
+
+```sh
+sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libgl1-mesa-dev \
+  libwayland-dev libx11-dev libxkbcommon-x11-dev libfontconfig1-dev libasound2-dev libudev-dev
+```
+
+```sh
+cargo run -p notes-app                 # rodar o app
+cargo test --workspace                 # testes
+cargo build --release -p notes-app     # binário em target/release/samsung-notes
+```
+
+O binário não tem interface de linha de comando; ao abrir, o app mostra a biblioteca.
+
+### Entrada da caneta
+
+- Padrão: eventos `Touch` do egui (pressão via `force`); mouse/dedo funcionam como reserva.
+- Opcional: `cargo build --features octotablet` para usar a mesa digitalizadora via
+  [octotablet](https://crates.io/crates/octotablet) (pressão, inclinação, borracha da caneta, botões).
+
+### Dados
+
+O app grava em `Store::default_root()` — `~/.local/share/samsung-notes-rs` no Linux e
+`%LOCALAPPDATA%\samsung-notes-rs` no Windows: `library.json`, `settings.json` e `notes/<id>/note.json` + `media/`.
+Para testar com outra pasta, defina a variável de ambiente `SAMSUNG_NOTES_DATA_DIR`.
+
+## Estrutura do projeto
+
+```
+crates/notes-core   núcleo sem GUI: modelo, armazenamento, busca, undo, raster, export, sync (stub)
+crates/notes-app    app de desktop com egui/eframe (Windows e Linux)
+docs/FEATURES.md    mapa das funcionalidades do app original (4.3.831.0)
+.github/workflows   CI (fmt, clippy, testes) e release (binários para download)
+```
+
+### CI e release
+
+- `ci.yml` — em cada push na branch principal e em cada PR: `cargo fmt --check` e `clippy -D warnings` (Ubuntu),
+  `cargo test --workspace` (Ubuntu + Windows), `cargo build --release -p notes-app` (Ubuntu + Windows) com
+  upload do binário como artefato. Runs antigos da mesma branch são cancelados automaticamente.
+- `release.yml` — em cada tag `v*`: valida que a versão da tag bate com `workspace.package.version` do
+  `Cargo.toml`, compila em Ubuntu e Windows, empacota (`.tar.gz` com o binário + `README.txt` no Linux,
+  `.zip` com o `samsung-notes.exe` no Windows), gera checksums SHA-256 e publica a GitHub Release com os
+  arquivos anexados.
+
+## Licença
+
+MIT. Projeto independente, **sem afiliação com a Samsung**.

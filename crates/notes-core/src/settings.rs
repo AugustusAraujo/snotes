@@ -24,8 +24,12 @@ pub enum ViewMode {
 }
 
 impl ViewMode {
-    pub const ALL: [ViewMode; 4] =
-        [ViewMode::GridLarge, ViewMode::GridSmall, ViewMode::List, ViewMode::SimpleList];
+    pub const ALL: [ViewMode; 4] = [
+        ViewMode::GridLarge,
+        ViewMode::GridSmall,
+        ViewMode::List,
+        ViewMode::SimpleList,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {

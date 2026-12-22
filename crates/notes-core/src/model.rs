@@ -18,7 +18,9 @@ pub fn now_millis() -> Millis {
 }
 
 /// Identificador único (UUID v4 guardado como u128).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, PartialOrd, Ord, Serialize, Deserialize,
+)]
 pub struct Id(pub u128);
 
 impl Id {
@@ -146,7 +148,12 @@ impl BgStyle {
             BgStyle::Dotted => "Pontilhado",
         }
     }
-    pub const ALL: [BgStyle; 4] = [BgStyle::Blank, BgStyle::Lined, BgStyle::Grid, BgStyle::Dotted];
+    pub const ALL: [BgStyle; 4] = [
+        BgStyle::Blank,
+        BgStyle::Lined,
+        BgStyle::Grid,
+        BgStyle::Dotted,
+    ];
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
@@ -158,7 +165,10 @@ pub struct PageBackground {
 
 impl Default for PageBackground {
     fn default() -> Self {
-        Self { style: BgStyle::Blank, color: 0xFF_FD_F7 }
+        Self {
+            style: BgStyle::Blank,
+            color: 0xFF_FD_F7,
+        }
     }
 }
 
@@ -178,16 +188,27 @@ impl PageLayout {
     pub const LONG_HEIGHT: f32 = 1600.0;
 
     pub fn a4_portrait() -> Self {
-        Self::Fixed { width: Self::A4_WIDTH, height: Self::A4_HEIGHT }
+        Self::Fixed {
+            width: Self::A4_WIDTH,
+            height: Self::A4_HEIGHT,
+        }
     }
     pub fn a4_landscape() -> Self {
-        Self::Fixed { width: Self::A4_HEIGHT, height: Self::A4_WIDTH }
+        Self::Fixed {
+            width: Self::A4_HEIGHT,
+            height: Self::A4_WIDTH,
+        }
     }
     pub fn long() -> Self {
-        Self::Fixed { width: Self::A4_WIDTH, height: Self::LONG_HEIGHT }
+        Self::Fixed {
+            width: Self::A4_WIDTH,
+            height: Self::LONG_HEIGHT,
+        }
     }
     pub fn infinite() -> Self {
-        Self::Infinite { width: Self::A4_WIDTH }
+        Self::Infinite {
+            width: Self::A4_WIDTH,
+        }
     }
 
     pub fn width(&self) -> f32 {
@@ -211,9 +232,15 @@ impl PageLayout {
     pub fn label(&self) -> &'static str {
         match *self {
             PageLayout::Fixed { width, height }
-                if width == Self::A4_WIDTH && height == Self::A4_HEIGHT => "A4 retrato",
+                if width == Self::A4_WIDTH && height == Self::A4_HEIGHT =>
+            {
+                "A4 retrato"
+            }
             PageLayout::Fixed { width, height }
-                if width == Self::A4_HEIGHT && height == Self::A4_WIDTH => "A4 paisagem",
+                if width == Self::A4_HEIGHT && height == Self::A4_WIDTH =>
+            {
+                "A4 paisagem"
+            }
             PageLayout::Fixed { .. } => "Página longa",
             PageLayout::Infinite { .. } => "Rolagem infinita",
         }
@@ -322,10 +349,7 @@ impl PenKind {
             | PenKind::Crayon
             | PenKind::Crayon2
             | PenKind::Highlighter => PenGroup::Marker,
-            PenKind::Laser
-            | PenKind::Magic
-            | PenKind::Tape
-            | PenKind::Smudge => PenGroup::Other,
+            PenKind::Laser | PenKind::Magic | PenKind::Tape | PenKind::Smudge => PenGroup::Other,
         }
     }
 
@@ -395,7 +419,11 @@ impl PenKind {
             | PenKind::Watercolor
             | PenKind::Laser
             | PenKind::Magic => 0.7,
-            PenKind::Pencil | PenKind::Pencil2 | PenKind::ColoredPencil | PenKind::Crayon | PenKind::Crayon2 => 0.85,
+            PenKind::Pencil
+            | PenKind::Pencil2
+            | PenKind::ColoredPencil
+            | PenKind::Crayon
+            | PenKind::Crayon2 => 0.85,
             _ => 1.0,
         }
     }
@@ -433,7 +461,13 @@ pub struct PenPreset {
 
 impl PenPreset {
     pub fn from_pen(pen: PenKind) -> Self {
-        Self { name: pen.label().to_string(), pen, color: 0x00_00_00, width: pen.default_width(), opacity: pen.default_opacity() }
+        Self {
+            name: pen.label().to_string(),
+            pen,
+            color: 0x00_00_00,
+            width: pen.default_width(),
+            opacity: pen.default_opacity(),
+        }
     }
 }
 
@@ -453,11 +487,19 @@ impl InkPoint {
     pub const NEUTRAL_PRESSURE: f32 = 0.5;
 
     pub fn new(x: f32, y: f32) -> Self {
-        Self { x, y, pressure: Self::NEUTRAL_PRESSURE }
+        Self {
+            x,
+            y,
+            pressure: Self::NEUTRAL_PRESSURE,
+        }
     }
 
     pub fn with_pressure(x: f32, y: f32, pressure: f32) -> Self {
-        Self { x, y, pressure: pressure.clamp(0.0, 1.0) }
+        Self {
+            x,
+            y,
+            pressure: pressure.clamp(0.0, 1.0),
+        }
     }
 }
 
@@ -484,7 +526,12 @@ pub struct Bounds {
 
 impl Bounds {
     pub fn from_point(x: f32, y: f32) -> Self {
-        Self { min_x: x, min_y: y, max_x: x, max_y: y }
+        Self {
+            min_x: x,
+            min_y: y,
+            max_x: x,
+            max_y: y,
+        }
     }
 
     pub fn include(&mut self, x: f32, y: f32) {
@@ -516,7 +563,13 @@ impl Bounds {
 
 impl Stroke {
     pub fn new(pen: PenKind, color: u32, width: f32, opacity: f32) -> Self {
-        Self { pen, color, width, opacity, points: Vec::new() }
+        Self {
+            pen,
+            color,
+            width,
+            opacity,
+            points: Vec::new(),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -525,7 +578,11 @@ impl Stroke {
 
     /// Raio do traço em um ponto, considerando pressão quando a caneta é sensível.
     pub fn radius_at(&self, p: &InkPoint) -> f32 {
-        let k = if self.pen.pressure_sensitive() { 0.35 + 1.3 * p.pressure } else { 1.0 };
+        let k = if self.pen.pressure_sensitive() {
+            0.35 + 1.3 * p.pressure
+        } else {
+            1.0
+        };
         self.width * 0.5 * k
     }
 
@@ -567,18 +624,28 @@ impl Stroke {
     /// Marca se o traço toca um círculo com centro (x, y) e raio `r`.
     pub fn hits_circle(&self, x: f32, y: f32, r: f32) -> bool {
         if let Some(b) = self.bounds() {
-            if !b.contains(x - r) && !b.contains(x + r) && !b.contains(x - r) && !b.contains(x, y) && !(x >= b.min_x - r && x <= b.max_x + r && y >= b.min_y - r && y <= b.max_y + r) {
+            let (min_x, min_y) = (b.min_x - r, b.min_y - r);
+            let (max_x, max_y) = (b.max_x + r, b.max_y + r);
+            if x < min_x || x > max_x || y < min_y || y > max_y {
                 return false;
             }
         }
-        let max_r = self.points.iter().map(|p| self.radius_at(p)).fold(0.0, f32::max);
+        let max_r = self
+            .points
+            .iter()
+            .map(|p| self.radius_at(p))
+            .fold(0.0, f32::max);
         self.distance_to(x, y) <= r + max_r
     }
 
     /// Remove os pontos dentro do círculo e devolve os pedaços restantes.
     /// Devolve `vec![self.clone()]` se nada foi apagado.
     pub fn erase_circle(&self, x: f32, y: f32, r: f32) -> Vec<Stroke> {
-        let max_r = self.points.iter().map(|p| self.radius_at(p)).fold(0.0, f32::max);
+        let max_r = self
+            .points
+            .iter()
+            .map(|p| self.radius_at(p))
+            .fold(0.0, f32::max);
         let mut out = Vec::new();
         let mut current: Vec<InkPoint> = Vec::new();
         for p in &self.points {
@@ -599,7 +666,10 @@ impl Stroke {
             out.push(current);
         }
         out.into_iter()
-            .map(|pts| Stroke { points: pts, ..self.clone() })
+            .map(|pts| Stroke {
+                points: pts,
+                ..self.clone()
+            })
             .collect()
     }
 }
@@ -609,7 +679,11 @@ pub fn segment_distance(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) ->
     let dx = bx - ax;
     let dy = by - ay;
     let len2 = dx * dx + dy * dy;
-    let t = if len2 == 0.0 { 0.0 } else { (((px - ax) * dx + (py - ay) * dy) / len2).clamp(0.0, 1.0) };
+    let t = if len2 == 0.0 {
+        0.0
+    } else {
+        (((px - ax) * dx + (py - ay) * dy) / len2).clamp(0.0, 1.0)
+    };
     let cx = ax + t * dx;
     let cy = ay + t * dy;
     ((px - cx).powi(2) + (py - cy).powi(2)).sqrt()
@@ -701,7 +775,10 @@ pub struct Element {
 
 impl Element {
     pub fn new(kind: ElemKind) -> Self {
-        Self { id: Id::new(), kind }
+        Self {
+            id: Id::new(),
+            kind,
+        }
     }
 
     /// Retângulo envolvente no sistema da página.
@@ -752,7 +829,12 @@ pub struct Page {
 
 impl Page {
     pub fn new(layout: PageLayout, background: PageBackground) -> Self {
-        Self { id: Id::new(), layout, background, elements: Vec::new() }
+        Self {
+            id: Id::new(),
+            layout,
+            background,
+            elements: Vec::new(),
+        }
     }
 
     /// Altura efetiva: a do layout, ou o suficiente para conter o conteúdo em páginas infinitas.
@@ -805,7 +887,11 @@ impl Document {
     pub const FORMAT_VERSION: u32 = 1;
 
     pub fn new(layout: PageLayout, background: PageBackground) -> Self {
-        Self { version: Self::FORMAT_VERSION, pages: vec![Page::new(layout, background)], scroll_vertical: true }
+        Self {
+            version: Self::FORMAT_VERSION,
+            pages: vec![Page::new(layout, background)],
+            scroll_vertical: true,
+        }
     }
 
     pub fn page(&self, index: usize) -> Option<&Page> {
