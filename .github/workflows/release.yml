@@ -113,6 +113,88 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  android:
+    name: build (Android arm64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-aarch64
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: NDK
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: cargo-apk
+        run: cargo install cargo-apk --locked
+
+      # cargo-apk não assina o perfil release sem keystore. Use um próprio via secrets
+      # (ANDROID_KEYSTORE_BASE64 = keystore em base64, ANDROID_KEYSTORE_PASSWORD);
+      # sem eles, é gerado um keystore descartável (o APK funciona, mas não serve para atualizar
+      # uma instalação anterior).
+      - name: Keystore de assinatura
+        shell: bash
+        run: |
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "Assinando com o keystore dos secrets."
+          else
+            keytool -genkeypair -keystore "$RUNNER_TEMP/release.keystore" -alias samsung-notes -keyalg RSA \
+              -keysize 2048 -validity 10000 -storepass android -keypass android \
+              -dname "CN=Samsung Notes Rust, O=Samsung Notes Rust, C=BR"
+            echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "::warning::Sem ANDROID_KEYSTORE_BASE64: APK assinado com keystore descartável."
+          fi
+          echo "CARGO_APK_RELEASE_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+
+      # Versão vem da tag (v0.1.0 -> 0.1.0) e precisa bater com workspace.package.version.
+      - name: Valida a versão da tag
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          CARGO_VERSION="$(grep -E '^version\s*=' Cargo.toml | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          echo "Tag: $VERSION | Cargo.toml: $CARGO_VERSION"
+          if [ "$VERSION" != "$CARGO_VERSION" ]; then
+            echo "::error::A tag v$VERSION não bate com a versão $CARGO_VERSION do Cargo.toml"
+            exit 1
+          fi
+
+      - name: cargo apk build
+        run: cargo apk build --lib --release -p notes-app
+
+      - name: Empacota (Android)
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          APK="samsung-notes-$VERSION-android-arm64.apk"
+          cp target/release/apk/samsung-notes.apk "$APK"
+          sha256sum "$APK" > SHA256SUMS-android-arm64.txt
+          cat SHA256SUMS-android-arm64.txt
+          ls -la "$APK"
+
+      - name: Upload do pacote
+        uses: actions/upload-artifact@v4
+        with:
+          name: samsung-notes-android-arm64
+          path: |
+            samsung-notes-*-android-arm64.apk
+            SHA256SUMS-android-arm64.txt
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     name: GitHub Release
     needs: build
@@ -131,16 +213,18 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           LINUX="samsung-notes-$VERSION-linux-x86_64.tar.gz"
           WINDOWS="samsung-notes-$VERSION-windows-x86_64.zip"
+          ANDROID="samsung-notes-$VERSION-android-arm64.apk"
           BASE="https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}"
           {
             echo "## Samsung Notes (Rust) v$VERSION"
             echo
-            echo "Remake independente do Samsung Notes para Windows e Linux, em Rust + egui."
+            echo "Remake independente do Samsung Notes para Windows, Linux e Android, em Rust + egui."
             echo
             echo "### Download"
             echo
             echo "- **Linux (x86_64):** [$LINUX]($BASE/$LINUX)"
             echo "- **Windows (x86_64):** [$WINDOWS]($BASE/$WINDOWS)"
+            echo "- **Android (arm64, APK):** [$ANDROID]($BASE/$ANDROID)"
             echo
             echo "### Checksums (SHA-256)"
             echo '```'
@@ -152,6 +236,8 @@ jobs:
             echo "### Como usar"
             echo "- **Linux:** extraia o .tar.gz e execute ./samsung-notes (precisa de X11 ou Wayland, fontconfig e ALSA)."
             echo "- **Windows:** extraia o .zip e execute samsung-notes.exe."
+            echo "- **Android:** instale o .apk (Android 7.0+ arm64; permita instalar apps de fontes desconhecidas)."
+            echo "  Os dados ficam na pasta privada do app; exportações vão para essa pasta em \`export/\`."
             echo
             echo "Instaladores (.msix/.exe) e compilação com a feature octotablet não estão incluídos neste release."
           } > release-body.md
@@ -164,4 +250,5 @@ jobs:
           files: |
             dist/samsung-notes-*.tar.gz
             dist/samsung-notes-*.zip
+            dist/samsung-notes-*.apk
             dist/SHA256SUMS-*.txt

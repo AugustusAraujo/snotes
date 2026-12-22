@@ -186,7 +186,10 @@ impl NotesApp {
             error: None,
             root_input: String::new(),
         };
-        let root = Store::default_root();
+        // Android: raiz fixada por `set_data_root` (pasta privada do app). Desktop: padrão do Store.
+        let root = crate::data_root()
+            .map(Ok)
+            .unwrap_or_else(Store::default_root);
         match root {
             Ok(root) => {
                 app.root_input = root.display().to_string();

@@ -1,10 +1,17 @@
 [package]
 name = "notes-app"
-description = "Samsung Notes refeito em Rust com egui (Windows, Linux)"
+description = "Samsung Notes refeito em Rust com egui (Windows, Linux, Android)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
+
+# Lib (lógica + UI) e bin de desktop. No Android só a `cdylib` é usada
+# (o `android_main` em `src/lib.rs` é o ponto de entrada do APK).
+[lib]
+name = "notes_app_lib"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
 
 [[bin]]
 name = "samsung-notes"
@@ -12,15 +19,65 @@ path = "src/main.rs"
 
 [dependencies]
 notes-core = { path = "../notes-core" }
-eframe = { version = "0.33", features = ["default"] }
 egui = "0.33"
 image = { workspace = true }
 dirs = { workspace = true }
+
+# Mesmas features do `default` do eframe 0.33, menos `accesskit`, que não é
+# compatível com o backend `android-native-activity` (ver target abaixo).
+eframe = { version = "0.33", default-features = false, features = [
+    "default_fonts", "glow", "wayland", "x11", "web_screen_reader",
+] }
 
 # Entrada de mesa digitalizadora (pressão, inclinação, borracha da caneta, botões).
 # Ative com `cargo build --features octotablet`.
 octotablet = { version = "0.1", optional = true, default-features = false, features = ["wayland-tablet-unstable-v2", "windows-ink"] }
 
+# Desktop: acessibilidade (accesskit) volta a ficar ligada, junto com as features
+# `winit/default` do `default` do eframe (o cargo não deixa ativá-las indiretamente).
+[target.'cfg(not(target_os = "android"))'.dependencies]
+eframe = { version = "0.33", default-features = false, features = ["accesskit"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "wayland-dlopen", "wayland-csd-adwaita"] }
+
+# Android: backend NativeActivity (winit 0.30 + android-activity 0.6, versões exigidas pelo eframe 0.33).
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.33", default-features = false, features = ["android-native-activity"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+android-activity = { version = "0.6", features = ["native-activity"] }
+
 [features]
 default = []
 octotablet = ["dep:octotablet"]
+
+# Empacotamento Android com `cargo apk build` (ver docs/DEVELOPMENT.md).
+# O AndroidManifest é gerado a partir destas opções (NativeActivity).
+[package.metadata.android]
+package = "io.github.augustusaraujo.snotes"
+apk_name = "samsung-notes"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 24
+target_sdk_version = 34
+
+# Leitura de imagem/áudio por caminho (/sdcard). Declarar não basta: no Android 6+
+# a permissão é concedida em tempo de execução, e o app não pede (ainda) — ver docs.
+[[package.metadata.android.uses_permission]]
+name = "android.permission.READ_EXTERNAL_STORAGE"
+max_sdk_version = 32
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.READ_MEDIA_IMAGES"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.READ_MEDIA_AUDIO"
+
+[package.metadata.android.application]
+label = "Samsung Notes"
+theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+extract_native_libs = true
+
+[package.metadata.android.application.activity]
+# Sem recriar a activity ao girar/abrir o teclado (o estado do app fica em memória).
+config_changes = "orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|density|uiMode"
+exported = true

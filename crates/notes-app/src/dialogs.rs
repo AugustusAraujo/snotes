@@ -665,8 +665,10 @@ impl ExportDialog {
     }
 
     /// Caminho sugerido em `dirs::document_dir()` com a extensão do formato atual.
+    /// Sem Documents (Android), usa `<data_root>/export/`.
     pub fn suggested_path(&self) -> String {
         let dir = dirs::document_dir()
+            .or_else(crate::export_dir)
             .or_else(dirs::home_dir)
             .unwrap_or_else(|| std::path::PathBuf::from("."));
         dir.join(format!("{}.{}", self.file_stem(), self.kind.extension()))

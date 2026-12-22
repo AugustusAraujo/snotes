@@ -102,3 +102,55 @@ jobs:
             target/release/samsung-notes.exe
           if-no-files-found: ignore
           retention-days: 14
+
+  android:
+    name: APK (Android arm64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-aarch64
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: NDK
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: cargo-apk
+        run: cargo install cargo-apk --locked
+
+      # O perfil release do cargo-apk exige um keystore: aqui é gerado um descartável só para o artefato de CI.
+      - name: Keystore de teste
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci.keystore" -alias ci -keyalg RSA -keysize 2048 \
+            -validity 30 -storepass android -keypass android -dname "CN=CI, O=Samsung Notes Rust, C=BR"
+          echo "CARGO_APK_RELEASE_KEYSTORE=$RUNNER_TEMP/ci.keystore" >> "$GITHUB_ENV"
+          echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=android" >> "$GITHUB_ENV"
+
+      - name: cargo check (Android)
+        run: cargo check -p notes-app --lib --target aarch64-linux-android
+
+      - name: cargo apk build
+        run: cargo apk build --lib --release -p notes-app
+
+      - name: Confirma o APK
+        run: ls -la target/release/apk/samsung-notes.apk
+
+      - name: Upload do APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: samsung-notes-android-arm64-${{ github.sha }}
+          path: target/release/apk/samsung-notes.apk
+          if-no-files-found: error
+          retention-days: 14
