@@ -1,0 +1,17 @@
+[package]
+name = "notes-core"
+description = "Modelo de dados, armazenamento local, busca e exportação do Samsung Notes (Rust)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+thiserror = { workspace = true }
+png = { workspace = true }
+sha2 = { workspace = true }
+dirs = { workspace = true }
+image = { workspace = true }

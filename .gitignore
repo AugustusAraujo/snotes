@@ -1,0 +1,16 @@
+# Pacote original do app (não versionar)
+notes_files/
+*.zip
+*.msix
+*.Msixbundle
+*.Appx
+
+# Rust
+/target/
+**/*.rs.bk
+
+# IDE / sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

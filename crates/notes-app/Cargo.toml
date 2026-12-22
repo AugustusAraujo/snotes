@@ -1,0 +1,25 @@
+[package]
+name = "notes-app"
+description = "Samsung Notes refeito em Rust com egui (Windows, Linux)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "samsung-notes"
+path = "src/main.rs"
+
+[dependencies]
+notes-core = { path = "../notes-core" }
+eframe = { version = "0.33", features = ["default"] }
+egui = "0.33"
+image = { workspace = true }
+
+# Entrada de mesa digitalizadora (pressão, inclinação, borracha da caneta, botões).
+# Ative com `cargo build --features octotablet`.
+octotablet = { version = "0.1", optional = true, default-features = false, features = ["wayland-tablet-unstable-v2", "windows-ink"] }
+
+[features]
+default = []
+octotablet = ["dep:octotablet"]
